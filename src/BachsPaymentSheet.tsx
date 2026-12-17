@@ -71,20 +71,61 @@ export function BachsPaymentSheet({
 
   const outlineExtra = showDebugOutline ? 15 : 0;
   const initialHeight = skeletonHeightFor(layout) + outlineExtra;
+  const [modalMounted, setModalMounted] = useState(visible);
   const [formHeight, setFormHeight] = useState(initialHeight);
+  const prevClampedHeightRef = useRef(initialHeight);
   const animatedHeight = useRef(new Animated.Value(initialHeight)).current;
+  const scrimOpacity = useRef(new Animated.Value(0)).current;
+  const sheetTranslateY = useRef(new Animated.Value(Dimensions.get('window').height)).current;
+  const paySlotAnim = useRef(new Animated.Value(0)).current;
   const closedRef = useRef(false);
   const autoCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (visible) {
+    if (visible && clientSecret) {
+      setModalMounted(true);
       closedRef.current = false;
       const nextInitial = skeletonHeightFor(layout) + outlineExtra;
       setFormHeight(nextInitial);
+      prevClampedHeightRef.current = nextInitial;
       animatedHeight.setValue(nextInitial);
+      paySlotAnim.setValue(0);
       if (!externalController) {
         controller.reset();
       }
+      scrimOpacity.setValue(0);
+      sheetTranslateY.setValue(Dimensions.get('window').height);
+      Animated.parallel([
+        Animated.timing(scrimOpacity, {
+          toValue: 1,
+          duration: 220,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetTranslateY, {
+          toValue: 0,
+          duration: 300,
+          easing: Easing.bezier(0.32, 0.72, 0, 1),
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else if (!visible && modalMounted) {
+      Animated.parallel([
+        Animated.timing(scrimOpacity, {
+          toValue: 0,
+          duration: 180,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetTranslateY, {
+          toValue: Dimensions.get('window').height,
+          duration: 220,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        setModalMounted(false);
+      });
     }
     return () => {
       if (autoCloseTimer.current) {
@@ -92,7 +133,19 @@ export function BachsPaymentSheet({
         autoCloseTimer.current = null;
       }
     };
-  }, [visible, clientSecret, controller, externalController, layout, outlineExtra, animatedHeight]);
+  }, [
+    visible,
+    clientSecret,
+    controller,
+    externalController,
+    layout,
+    outlineExtra,
+    animatedHeight,
+    paySlotAnim,
+    scrimOpacity,
+    sheetTranslateY,
+    modalMounted,
+  ]);
 
   const finish = useCallback(
     (result: BachsPaymentSheetResult) => {
@@ -102,9 +155,25 @@ export function BachsPaymentSheet({
         clearTimeout(autoCloseTimer.current);
         autoCloseTimer.current = null;
       }
-      onDismiss(result);
+      Animated.parallel([
+        Animated.timing(scrimOpacity, {
+          toValue: 0,
+          duration: 180,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetTranslateY, {
+          toValue: Dimensions.get('window').height,
+          duration: 220,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        setModalMounted(false);
+        onDismiss(result);
+      });
     },
-    [onDismiss],
+    [onDismiss, scrimOpacity, sheetTranslateY],
   );
 
   const dismissCurrent = useCallback(() => {
@@ -144,15 +213,29 @@ export function BachsPaymentSheet({
   const clampedFormHeight = Math.min(formHeight, maxFormHeight);
 
   useEffect(() => {
+    const delta = Math.abs(clampedFormHeight - prevClampedHeightRef.current);
+    prevClampedHeightRef.current = clampedFormHeight;
+    // Scale duration gently with height delta so large Crypto -> OPay shrinks glide smoothly
+    // instead of snapping abruptly.
+    const duration = Math.round(Math.min(380, Math.max(260, 240 + delta * 0.4)));
     Animated.timing(animatedHeight, {
       toValue: clampedFormHeight,
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
+      duration,
+      easing: Easing.bezier(0.32, 0.72, 0, 1),
       useNativeDriver: false,
     }).start();
   }, [animatedHeight, clampedFormHeight]);
 
-  if (!visible || !clientSecret) return null;
+  useEffect(() => {
+    Animated.timing(paySlotAnim, {
+      toValue: showPay ? 1 : 0,
+      duration: 240,
+      easing: Easing.bezier(0.32, 0.72, 0, 1),
+      useNativeDriver: false,
+    }).start();
+  }, [paySlotAnim, showPay]);
+
+  if (!modalMounted || !clientSecret) return null;
 
   const isDark = isDarkAppearance(appearance);
   const bg = appearance?.variables?.colorBackground ?? (isDark ? '#181818' : '#FFFFFF');
@@ -166,11 +249,16 @@ export function BachsPaymentSheet({
   const headlineAmount =
     state.currency && state.amount ? formatBachsPrice(state.currency, state.amount) : '';
 
+  const paySlotHeight = paySlotAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 62],
+  });
+
   return (
     <Modal
-      visible={visible}
+      visible={modalMounted}
       transparent
-      animationType="slide"
+      animationType="none"
       presentationStyle="overFullScreen"
       onRequestClose={() => {
         if (canDismiss) dismissCurrent();
@@ -180,15 +268,26 @@ export function BachsPaymentSheet({
         style={styles.backdrop}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <Pressable
-          style={styles.scrim}
-          onPress={() => {
-            if (canDismiss) dismissCurrent();
-          }}
-          accessibilityLabel="Close payment sheet"
-        />
+        <Animated.View style={[styles.scrim, { opacity: scrimOpacity }]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              if (canDismiss) dismissCurrent();
+            }}
+            accessibilityLabel="Close payment sheet"
+          />
+        </Animated.View>
 
-        <View style={[styles.sheet, { backgroundColor: bg, maxHeight: maxSheetHeight }]}>
+        <Animated.View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: bg,
+              maxHeight: maxSheetHeight,
+              transform: [{ translateY: sheetTranslateY }],
+            },
+          ]}
+        >
           <View style={[styles.handle, { backgroundColor: sub, opacity: 0.35 }]} />
 
           <View style={styles.headerRow}>
@@ -247,9 +346,12 @@ export function BachsPaymentSheet({
             </ScrollView>
           </Animated.View>
 
-          {showPay && (
+          <Animated.View
+            pointerEvents={showPay ? 'auto' : 'none'}
+            style={{ height: paySlotHeight, opacity: paySlotAnim, overflow: 'hidden' }}
+          >
             <Pressable
-              disabled={state.busy}
+              disabled={!showPay || state.busy}
               onPress={() => {
                 void controller.confirm({ email });
               }}
@@ -270,8 +372,8 @@ export function BachsPaymentSheet({
                 </Text>
               )}
             </Pressable>
-          )}
-        </View>
+          </Animated.View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );

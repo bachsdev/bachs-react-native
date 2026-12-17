@@ -229,11 +229,15 @@ function BachsMobileWebView({
 
   // Animate container height smoothly whenever target height changes.
   const targetHeight = loadFailed ? (cardOnly ? 148 : 210) : shown ? measuredHeight : initialSkeleton;
+  const prevTargetHeightRef = useRef(initialSkeleton);
   useEffect(() => {
+    const delta = Math.abs(targetHeight - prevTargetHeightRef.current);
+    prevTargetHeightRef.current = targetHeight;
+    const duration = Math.round(Math.min(380, Math.max(260, 240 + delta * 0.4)));
     Animated.timing(animatedHeight, {
       toValue: targetHeight,
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
+      duration,
+      easing: Easing.bezier(0.32, 0.72, 0, 1),
       useNativeDriver: false,
     }).start(({ finished }) => {
       if (finished) {

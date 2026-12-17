@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   AppState,
   Dimensions,
+  Easing,
   Linking,
   Modal,
   Pressable,
@@ -60,15 +62,32 @@ export function BachsRedirectSheet({
   const [loading, setLoading] = useState(true);
   const [firstLoadDone, setFirstLoadDone] = useState(false);
   const [canGoBack, setCanGoBack] = useState(false);
+  const scrimOpacity = useRef(new Animated.Value(0)).current;
+  const sheetTranslateY = useRef(new Animated.Value(Dimensions.get('window').height)).current;
 
   const safeClose = useCallback(
     (returned = false) => {
       if (closingRef.current) return;
       closingRef.current = true;
       if (returned) onReturning?.();
-      onClose(returned);
+      Animated.parallel([
+        Animated.timing(scrimOpacity, {
+          toValue: 0,
+          duration: 180,
+          easing: Easing.in(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetTranslateY, {
+          toValue: Dimensions.get('window').height,
+          duration: 220,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        onClose(returned);
+      });
     },
-    [onClose, onReturning],
+    [onClose, onReturning, scrimOpacity, sheetTranslateY],
   );
 
   const manualClose = useCallback(() => safeClose(false), [safeClose]);
@@ -81,8 +100,24 @@ export function BachsRedirectSheet({
       setLoading(true);
       setFirstLoadDone(false);
       setCanGoBack(false);
+      scrimOpacity.setValue(0);
+      sheetTranslateY.setValue(Dimensions.get('window').height);
+      Animated.parallel([
+        Animated.timing(scrimOpacity, {
+          toValue: 1,
+          duration: 220,
+          easing: Easing.out(Easing.quad),
+          useNativeDriver: true,
+        }),
+        Animated.timing(sheetTranslateY, {
+          toValue: 0,
+          duration: 300,
+          easing: Easing.bezier(0.32, 0.72, 0, 1),
+          useNativeDriver: true,
+        }),
+      ]).start();
     }
-  }, [url]);
+  }, [url, scrimOpacity, sheetTranslateY]);
 
   useEffect(() => {
     if (done && url) {
@@ -178,13 +213,15 @@ export function BachsRedirectSheet({
     <Modal
       visible={Boolean(url)}
       transparent
-      animationType="slide"
+      animationType="none"
       presentationStyle="overFullScreen"
       onRequestClose={manualClose}
     >
       <View style={styles.backdrop}>
-        <Pressable style={styles.scrim} onPress={manualClose} accessibilityLabel="Close secure checkout" />
-        <View
+        <Animated.View style={[styles.scrim, { opacity: scrimOpacity }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={manualClose} accessibilityLabel="Close secure checkout" />
+        </Animated.View>
+        <Animated.View
           style={[
             styles.sheet,
             {
@@ -192,6 +229,7 @@ export function BachsRedirectSheet({
               backgroundColor: bg,
               borderTopLeftRadius: radius,
               borderTopRightRadius: radius,
+              transform: [{ translateY: sheetTranslateY }],
             },
           ]}
         >
@@ -287,7 +325,7 @@ export function BachsRedirectSheet({
               </View>
             )}
           </View>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );
