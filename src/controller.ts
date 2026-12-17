@@ -44,6 +44,7 @@ export type BachsPaymentSheetResult = {
 
 export type WebViewTransport = {
   injectJavaScript: (script: string) => void;
+  dismissKeyboard?: () => void;
 };
 
 type PendingEntry = {
@@ -187,8 +188,13 @@ export class BachsCheckoutController {
     });
   }
 
+  dismissKeyboard(): void {
+    this._transport?.dismissKeyboard?.();
+  }
+
   /** Confirms the active payment method (or submits active PIN/OTP/address). */
   async confirm(options?: { email?: string }): Promise<BachsConfirmResult> {
+    this.dismissKeyboard();
     const id = `req_${this._nextId++}`;
     this.setState({ ...this._state, busy: true, error: undefined });
 

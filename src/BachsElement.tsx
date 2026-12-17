@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Keyboard, StyleSheet, View } from 'react-native';
 import WebView, { type WebViewMessageEvent } from 'react-native-webview';
 import {
   isDarkAppearance,
@@ -214,18 +214,26 @@ function BachsMobileWebView({
     setReloadNonce((n) => n + 1);
   }, [clearTimers, coverOpacity]);
 
+  const dismissKeyboard = useCallback(() => {
+    Keyboard.dismiss();
+    webViewRef.current?.injectJavaScript(
+      'try { const el = document.activeElement; if (el && typeof el.blur === "function") el.blur(); if (window && typeof window.focus === "function") window.focus(); } catch (_) {} true;',
+    );
+  }, []);
+
   // Attach controller transport to the WebView.
   useEffect(() => {
     controller.attach({
       injectJavaScript: (script) => {
         webViewRef.current?.injectJavaScript(script);
       },
+      dismissKeyboard,
     });
     return () => {
       clearTimers();
       controller.detach();
     };
-  }, [clearTimers, controller]);
+  }, [clearTimers, controller, dismissKeyboard]);
 
   // Animate container height smoothly whenever target height changes.
   const targetHeight = loadFailed ? (cardOnly ? 148 : 210) : shown ? measuredHeight : initialSkeleton;
@@ -315,6 +323,7 @@ function BachsMobileWebView({
       if (msg.type === 'navigate') {
         const rawUrl = typeof msg.url === 'string' ? msg.url : '';
         if (rawUrl.startsWith('https://') || rawUrl.startsWith('http://')) {
+          dismissKeyboard();
           setRedirectDone(false);
           setRedirectUrl(rawUrl);
         }
@@ -343,13 +352,20 @@ function BachsMobileWebView({
           readyRef.current = true;
           reveal(measuredHeight);
         }
+        if (eventName === 'change') {
+          const nextMethod = typeof detail.method === 'string' ? detail.method : '';
+          if (nextMethod && nextMethod !== 'card' && nextMethod !== 'NGN_CARD' && nextMethod !== 'USD_CARD') {
+            dismissKeyboard();
+          }
+        }
         controller.handleWebEvent(eventName, detail);
         if (eventName === 'succeeded') {
+          dismissKeyboard();
           onSucceeded?.(typeof detail.chargeId === 'string' ? detail.chargeId : '');
         }
       }
     },
-    [controller, measuredHeight, onHeightChanged, onSucceeded, outlineExtra, reveal],
+    [controller, dismissKeyboard, measuredHeight, onHeightChanged, onSucceeded, outlineExtra, reveal],
   );
 
   const handleShouldStart = useCallback(

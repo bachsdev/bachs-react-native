@@ -5,6 +5,7 @@ import {
   AppState,
   Dimensions,
   Easing,
+  Keyboard,
   Linking,
   Modal,
   Platform,
@@ -316,6 +317,7 @@ export function BachsRedirectSheet({
 
   useEffect(() => {
     if (url) {
+      Keyboard.dismiss();
       visitedBachsReturn.current = false;
       launchedExternalApp.current = false;
       closingRef.current = false;

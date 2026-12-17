@@ -4,6 +4,7 @@ import {
   Animated,
   Dimensions,
   Easing,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -151,6 +152,8 @@ export function BachsPaymentSheet({
     (result: BachsPaymentSheetResult) => {
       if (closedRef.current) return;
       closedRef.current = true;
+      Keyboard.dismiss();
+      controller.dismissKeyboard();
       if (autoCloseTimer.current) {
         clearTimeout(autoCloseTimer.current);
         autoCloseTimer.current = null;
@@ -173,7 +176,7 @@ export function BachsPaymentSheet({
         onDismiss(result);
       });
     },
-    [onDismiss, scrimOpacity, sheetTranslateY],
+    [controller, onDismiss, scrimOpacity, sheetTranslateY],
   );
 
   const dismissCurrent = useCallback(() => {
@@ -288,39 +291,47 @@ export function BachsPaymentSheet({
             },
           ]}
         >
-          <View style={[styles.handle, { backgroundColor: sub, opacity: 0.35 }]} />
+          <Pressable
+            onPress={() => {
+              Keyboard.dismiss();
+              controller.dismissKeyboard();
+            }}
+            accessible={false}
+          >
+            <View style={[styles.handle, { backgroundColor: sub, opacity: 0.35 }]} />
 
-          <View style={styles.headerRow}>
-            <View style={styles.headerText}>
-              {merchantName ? (
-                <Text style={[styles.merchantName, { color: sub }]} numberOfLines={1}>
-                  {merchantName}
-                </Text>
-              ) : null}
-              <View style={styles.headlineSlot}>
-                {headlineAmount ? (
-                  <Text style={[styles.headlineAmount, { color: fg }]} numberOfLines={1}>
-                    {headlineAmount}
+            <View style={styles.headerRow}>
+              <View style={styles.headerText}>
+                {merchantName ? (
+                  <Text style={[styles.merchantName, { color: sub }]} numberOfLines={1}>
+                    {merchantName}
                   </Text>
-                ) : (
-                  <View style={[styles.headlineSkeleton, { backgroundColor: placeholder }]} />
-                )}
+                ) : null}
+                <View style={styles.headlineSlot}>
+                  {headlineAmount ? (
+                    <Text style={[styles.headlineAmount, { color: fg }]} numberOfLines={1}>
+                      {headlineAmount}
+                    </Text>
+                  ) : (
+                    <View style={[styles.headlineSkeleton, { backgroundColor: placeholder }]} />
+                  )}
+                </View>
               </View>
-            </View>
 
-            <Pressable
-              disabled={!canDismiss}
-              onPress={dismissCurrent}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-              style={({ pressed }) => [
-                styles.closeButton,
-                { opacity: !canDismiss ? 0.3 : pressed ? 0.6 : 1 },
-              ]}
-            >
-              <Text style={[styles.closeGlyph, { color: sub }]}>✕</Text>
-            </Pressable>
-          </View>
+              <Pressable
+                disabled={!canDismiss}
+                onPress={dismissCurrent}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+                style={({ pressed }) => [
+                  styles.closeButton,
+                  { opacity: !canDismiss ? 0.3 : pressed ? 0.6 : 1 },
+                ]}
+              >
+                <Text style={[styles.closeGlyph, { color: sub }]}>✕</Text>
+              </Pressable>
+            </View>
+          </Pressable>
 
           <Animated.View style={{ height: animatedHeight }}>
             <ScrollView
@@ -353,6 +364,8 @@ export function BachsPaymentSheet({
             <Pressable
               disabled={!showPay || state.busy}
               onPress={() => {
+                Keyboard.dismiss();
+                controller.dismissKeyboard();
                 void controller.confirm({ email });
               }}
               accessibilityRole="button"
