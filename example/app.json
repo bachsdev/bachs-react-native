@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "Bachs RN",
+    "slug": "bachs-rn-example",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "io.bachs.reactNativeExample",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true,
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "package": "io.bachs.reactNativeExample"
+    }
+  }
+}

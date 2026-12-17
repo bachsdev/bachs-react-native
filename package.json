@@ -1,0 +1,41 @@
+{
+  "name": "@bachs/react-native",
+  "version": "0.1.0",
+  "description": "Bachs Mobile Elements SDK for React Native & Expo: Payment Sheet, Inline Payment Element, and Composable Card Element backed by Bachs' PCI-isolated /elements/mobile runtime.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "rm -rf .test-out && tsc -p tsconfig.test.json && node --test .test-out/test/*.test.js && rm -rf .test-out"
+  },
+  "keywords": [
+    "bachs",
+    "payments",
+    "checkout",
+    "react-native",
+    "expo",
+    "elements",
+    "pci"
+  ],
+  "homepage": "https://bachs.io",
+  "license": "MIT",
+  "peerDependencies": {
+    "react": ">=18.0.0",
+    "react-native": ">=0.73.0",
+    "react-native-webview": ">=13.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "react": "^19.1.0",
+    "react-native": "^0.81.4",
+    "react-native-webview": "^13.15.0",
+    "typescript": "^5.9.2"
+  }
+}

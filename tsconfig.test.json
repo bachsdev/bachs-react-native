@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "noEmit": false,
+    "outDir": ".test-out",
+    "rootDir": "."
+  },
+  "include": [
+    "src/appearance.ts",
+    "src/controller.ts",
+    "src/environment.ts",
+    "src/format.ts",
+    "src/protocol.ts",
+    "test/**/*.ts"
+  ]
+}
