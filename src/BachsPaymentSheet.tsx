@@ -351,6 +351,7 @@ export function BachsPaymentSheet({
                 returnUrlPrefix={returnUrlPrefix}
                 redirectSheetStyle={redirectSheetStyle}
                 showDebugOutline={showDebugOutline}
+                animateHeight={false}
                 onHeightChanged={handleFormHeight}
                 onSucceeded={handleSucceeded}
               />

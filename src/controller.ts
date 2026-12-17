@@ -120,6 +120,12 @@ export class BachsCheckoutController {
     this.setState({ ...INITIAL_STATE });
   }
 
+  /** Clears checkout state inside the WebView so a pooled WebView can be reused cleanly. */
+  resetFrame(): void {
+    this.reset();
+    this.sendMessage({ type: 'reset' });
+  }
+
   sendMessage(message: Record<string, unknown>): void {
     if (!this._transport) return;
     this._transport.injectJavaScript(buildReceiveScript(message));

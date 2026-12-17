@@ -18,7 +18,8 @@ import { parseBridgeMessage } from './protocol';
 import { BachsRedirectSheet } from './RedirectSheet';
 
 export type BachsPaymentElementProps = {
-  clientSecret: string;
+  /** Pass `null` while creating the checkout session to pre-boot the WebView in parallel. */
+  clientSecret: string | null;
   controller: BachsCheckoutController;
   environment?: BachsEnvironment;
   appearance?: BachsAppearance;
@@ -33,10 +34,13 @@ export type BachsPaymentElementProps = {
   onSucceeded?: (chargeId: string) => void;
   onHeightChanged?: (height: number) => void;
   showDebugOutline?: boolean;
+  /** Set false when an outer container (like BachsPaymentSheet) already animates height. */
+  animateHeight?: boolean;
 };
 
 export type BachsCardElementProps = {
-  clientSecret: string;
+  /** Pass `null` while creating the checkout session to pre-boot the WebView in parallel. */
+  clientSecret: string | null;
   controller: BachsCheckoutController;
   environment?: BachsEnvironment;
   appearance?: BachsAppearance;
@@ -50,10 +54,11 @@ export type BachsCardElementProps = {
   onSucceeded?: (chargeId: string) => void;
   onHeightChanged?: (height: number) => void;
   showDebugOutline?: boolean;
+  animateHeight?: boolean;
 };
 
 type InternalProps = {
-  clientSecret: string;
+  clientSecret: string | null;
   controller: BachsCheckoutController;
   environment: BachsEnvironment;
   mode: 'payment' | 'card';
@@ -70,6 +75,7 @@ type InternalProps = {
   onSucceeded?: (chargeId: string) => void;
   onHeightChanged?: (height: number) => void;
   showDebugOutline: boolean;
+  animateHeight: boolean;
 };
 
 function BachsMobileWebView({
@@ -90,6 +96,7 @@ function BachsMobileWebView({
   onSucceeded,
   onHeightChanged,
   showDebugOutline,
+  animateHeight,
 }: InternalProps) {
   const cardOnly = mode === 'card';
   const outlineExtra = showDebugOutline ? 15 : 0;
@@ -97,10 +104,12 @@ function BachsMobileWebView({
 
   const webViewRef = useRef<WebView<object>>(null);
   const originTrusted = useRef(false);
+  const helloReceived = useRef(false);
+  const loadFailedRef = useRef(false);
   const readyRef = useRef(false);
   const shownRef = useRef(false);
   const showFallbackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const uncoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const uncoverRaf = useRef<number | null>(null);
   const animatedHeight = useRef(new Animated.Value(initialSkeleton)).current;
   const coverOpacity = useRef(new Animated.Value(1)).current;
 
@@ -128,14 +137,14 @@ function BachsMobileWebView({
       clearTimeout(showFallbackTimer.current);
       showFallbackTimer.current = null;
     }
-    if (uncoverTimer.current) {
-      clearTimeout(uncoverTimer.current);
-      uncoverTimer.current = null;
+    if (uncoverRaf.current !== null) {
+      cancelAnimationFrame(uncoverRaf.current);
+      uncoverRaf.current = null;
     }
   }, []);
 
   const sendInit = useCallback(() => {
-    if (!originTrusted.current) return;
+    if (!originTrusted.current || !clientSecret) return;
     controller.sendMessage({
       type: 'init',
       clientSecret,
@@ -177,15 +186,16 @@ function BachsMobileWebView({
       }
       setShown(true);
       onHeightChanged?.(heightToReport + outlineExtra);
-      uncoverTimer.current = setTimeout(() => {
+      uncoverRaf.current = requestAnimationFrame(() => {
+        uncoverRaf.current = null;
         Animated.timing(coverOpacity, {
           toValue: 0,
-          duration: 180,
+          duration: 110,
           useNativeDriver: true,
         }).start(({ finished }) => {
           if (finished) setCoverGone(true);
         });
-      }, 120);
+      });
     },
     [coverOpacity, onHeightChanged, outlineExtra],
   );
@@ -193,6 +203,7 @@ function BachsMobileWebView({
   const markLoadFailed = useCallback(
     (message: string) => {
       clearTimers();
+      loadFailedRef.current = true;
       setLoadFailed(true);
       setLoadErrorMessage(message);
       setCoverGone(true);
@@ -206,6 +217,8 @@ function BachsMobileWebView({
     readyRef.current = false;
     shownRef.current = false;
     originTrusted.current = false;
+    helloReceived.current = false;
+    loadFailedRef.current = false;
     setShown(false);
     setCoverGone(false);
     setLoadFailed(false);
@@ -235,12 +248,17 @@ function BachsMobileWebView({
     };
   }, [clearTimers, controller, dismissKeyboard]);
 
-  // Animate container height smoothly whenever target height changes.
+  // Animate container height smoothly whenever target height changes (skipped when an outer sheet animates it).
   const targetHeight = loadFailed ? (cardOnly ? 148 : 210) : shown ? measuredHeight : initialSkeleton;
   const prevTargetHeightRef = useRef(initialSkeleton);
   useEffect(() => {
     const delta = Math.abs(targetHeight - prevTargetHeightRef.current);
     prevTargetHeightRef.current = targetHeight;
+    if (!animateHeight) {
+      animatedHeight.setValue(targetHeight);
+      setWebHeight(targetHeight);
+      return;
+    }
     const duration = Math.round(Math.min(380, Math.max(260, 240 + delta * 0.4)));
     Animated.timing(animatedHeight, {
       toValue: targetHeight,
@@ -252,9 +270,9 @@ function BachsMobileWebView({
         setWebHeight(targetHeight);
       }
     });
-  }, [animatedHeight, targetHeight]);
+  }, [animateHeight, animatedHeight, targetHeight]);
 
-  // Re-init when clientSecret changes.
+  // Re-init (or reset) whenever clientSecret changes without reloading the WebView.
   const prevSecretRef = useRef(clientSecret);
   useEffect(() => {
     if (prevSecretRef.current === clientSecret) return;
@@ -262,17 +280,28 @@ function BachsMobileWebView({
     clearTimers();
     readyRef.current = false;
     shownRef.current = false;
+    const wasFailed = loadFailedRef.current;
+    loadFailedRef.current = false;
     setShown(false);
     setCoverGone(false);
     setLoadFailed(false);
     setLoadErrorMessage(null);
     coverOpacity.setValue(1);
-    if (originTrusted.current) {
+    if (!clientSecret) {
+      if (originTrusted.current && helloReceived.current) {
+        controller.resetFrame();
+      }
+      return;
+    }
+    if (originTrusted.current && helloReceived.current) {
       sendInitRef.current();
-    } else {
+    } else if (wasFailed || (helloReceived.current && !originTrusted.current)) {
+      helloReceived.current = false;
+      originTrusted.current = false;
       setReloadNonce((n) => n + 1);
     }
-  }, [clearTimers, clientSecret, coverOpacity]);
+    // Otherwise the WebView is still in its initial load; `hello` will call sendInitRef.current().
+  }, [clearTimers, clientSecret, controller, coverOpacity]);
 
   // Live-update appearance & layout without reloading the WebView.
   const prevStyleKeyRef = useRef(`${appearanceKey}|${layout}|${verificationLayout}`);
@@ -302,6 +331,7 @@ function BachsMobileWebView({
 
       if (msg.type === 'hello') {
         originTrusted.current = true;
+        helloReceived.current = true;
         sendInitRef.current();
         return;
       }
@@ -486,6 +516,7 @@ export function BachsPaymentElement({
   layout = 'accordion',
   hideCurrencySelector = false,
   showDebugOutline = false,
+  animateHeight = true,
   ...rest
 }: BachsPaymentElementProps) {
   return (
@@ -497,6 +528,7 @@ export function BachsPaymentElement({
       verificationLayout="expand"
       hideCurrencySelector={hideCurrencySelector}
       showDebugOutline={showDebugOutline}
+      animateHeight={animateHeight}
     />
   );
 }
@@ -510,6 +542,7 @@ export function BachsCardElement({
   environment = BachsEnvironment.sandbox,
   verificationLayout = 'expand',
   showDebugOutline = false,
+  animateHeight = true,
   ...rest
 }: BachsCardElementProps) {
   return (
@@ -521,6 +554,7 @@ export function BachsCardElement({
       verificationLayout={verificationLayout}
       hideCurrencySelector
       showDebugOutline={showDebugOutline}
+      animateHeight={animateHeight}
     />
   );
 }

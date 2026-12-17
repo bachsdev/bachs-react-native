@@ -38,6 +38,7 @@ export {
   type BachsPaymentElementProps,
 } from './BachsElement';
 export { BachsPaymentSheet, type BachsPaymentSheetProps } from './BachsPaymentSheet';
+export { BachsWebViewPrewarmer, type BachsWebViewPrewarmerProps } from './BachsPrewarmer';
 export { BachsRedirectSheet, type BachsRedirectSheetProps } from './RedirectSheet';
 export { BachsLoadErrorView, type BachsLoadErrorViewProps } from './LoadErrorView';
 export { BachsLoadingSkeleton, skeletonHeightFor } from './LoadingSkeleton';
