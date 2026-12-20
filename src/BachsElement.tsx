@@ -17,6 +17,79 @@ import { BachsLoadingSkeleton, skeletonHeightFor } from './LoadingSkeleton';
 import { parseBridgeMessage } from './protocol';
 import { BachsRedirectSheet } from './RedirectSheet';
 
+const PREFETCH_TTL_MS = 15_000;
+const prefetchedBootstrap = new Map<string, { data: Record<string, unknown>; fetchedAt: number }>();
+const inflightBootstrap = new Map<string, Promise<Record<string, unknown> | null>>();
+
+function prefetchKey(clientSecret: string, mode: string, layout: BachsLayout, currency?: string): string {
+  return `${clientSecret}|${mode}|${layout}|${(currency ?? '').toUpperCase()}`;
+}
+
+/**
+ * Prefetches `/api/checkouts/{clientSecret}/elements-bootstrap` natively in JS so
+ * `<BachsPaymentElement>` / `<BachsPaymentSheet>` can skip the WebView bootstrap
+ * network round-trip as soon as the WebView boots.
+ */
+export function prefetchBachsCheckout(options: {
+  clientSecret: string;
+  environment?: BachsEnvironment;
+  mode?: 'payment' | 'card';
+  layout?: BachsLayout;
+  currency?: string;
+  email?: string;
+  name?: string;
+}): void {
+  const { clientSecret, environment = BachsEnvironment.sandbox, mode = 'payment', layout = 'accordion', currency, email, name } = options;
+  if (!clientSecret) return;
+  const key = prefetchKey(clientSecret, mode, layout, currency);
+  const cached = prefetchedBootstrap.get(key);
+  if (cached && Date.now() - cached.fetchedAt < PREFETCH_TTL_MS) return;
+  if (inflightBootstrap.has(key)) return;
+
+  const base = environment.origin.replace(/\/$/, '');
+  const endpoint = `${base}/api/checkouts/${encodeURIComponent(clientSecret)}/elements-bootstrap`;
+  const promise = fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: base },
+    body: JSON.stringify({
+      mode,
+      layout,
+      collapsed: mode !== 'card' && layout === 'accordion',
+      ...(currency ? { currency: currency.toUpperCase() } : {}),
+      ...(email ? { email } : {}),
+      ...(name ? { name } : {}),
+    }),
+  })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const json = (await res.json()) as Record<string, unknown>;
+      if (json && typeof json === 'object' && 'checkout' in json && 'payment' in json) {
+        prefetchedBootstrap.set(key, { data: json, fetchedAt: Date.now() });
+        return json;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      inflightBootstrap.delete(key);
+    });
+  inflightBootstrap.set(key, promise);
+}
+
+function consumePrefetchedBootstrap(
+  clientSecret: string,
+  mode: string,
+  layout: BachsLayout,
+  currency?: string,
+): Record<string, unknown> | null {
+  const key = prefetchKey(clientSecret, mode, layout, currency);
+  const cached = prefetchedBootstrap.get(key);
+  if (!cached) return null;
+  prefetchedBootstrap.delete(key);
+  if (Date.now() - cached.fetchedAt >= PREFETCH_TTL_MS) return null;
+  return cached.data;
+}
+
 export type BachsPaymentElementProps = {
   /** Pass `null` while creating the checkout session to pre-boot the WebView in parallel. */
   clientSecret: string | null;
@@ -145,20 +218,39 @@ function BachsMobileWebView({
 
   const sendInit = useCallback(() => {
     if (!originTrusted.current || !clientSecret) return;
-    controller.sendMessage({
-      type: 'init',
-      clientSecret,
-      mode,
-      layout,
-      verificationLayout,
-      hideCurrencySelector,
-      ...(cardLabel ? { cardLabel } : {}),
-      ...(!isEmptyAppearance(appearance) ? { appearance: toAppearancePayload(appearance) } : {}),
-      ...(appearance?.fonts?.length ? { fonts: appearance.fonts } : {}),
-      ...(currency ? { currency } : {}),
-      ...(email ? { email } : {}),
-      ...(name ? { name } : {}),
-    });
+    const dispatch = (bootstrap: Record<string, unknown> | null) => {
+      controller.sendMessage({
+        type: 'init',
+        clientSecret,
+        mode,
+        layout,
+        verificationLayout,
+        hideCurrencySelector,
+        ...(cardLabel ? { cardLabel } : {}),
+        ...(!isEmptyAppearance(appearance) ? { appearance: toAppearancePayload(appearance) } : {}),
+        ...(appearance?.fonts?.length ? { fonts: appearance.fonts } : {}),
+        ...(currency ? { currency } : {}),
+        ...(email ? { email } : {}),
+        ...(name ? { name } : {}),
+        ...(bootstrap ? { bootstrap } : {}),
+      });
+    };
+
+    const cached = consumePrefetchedBootstrap(clientSecret, mode, layout, currency);
+    if (cached) {
+      dispatch(cached);
+      return;
+    }
+    const inflight = inflightBootstrap.get(prefetchKey(clientSecret, mode, layout, currency));
+    if (inflight) {
+      const targetSecret = clientSecret;
+      void inflight.then((result) => {
+        if (prevSecretRef.current !== targetSecret) return;
+        dispatch(result ?? consumePrefetchedBootstrap(targetSecret, mode, layout, currency));
+      });
+      return;
+    }
+    dispatch(null);
   }, [
     appearance,
     cardLabel,
@@ -172,6 +264,20 @@ function BachsMobileWebView({
     name,
     verificationLayout,
   ]);
+
+  // Kick off native elements-bootstrap prefetch in parallel while the WebView is booting.
+  useEffect(() => {
+    if (!clientSecret || helloReceived.current) return;
+    prefetchBachsCheckout({
+      clientSecret,
+      environment,
+      mode,
+      layout,
+      currency,
+      email,
+      name,
+    });
+  }, [clientSecret, currency, email, environment, layout, mode, name]);
 
   const sendInitRef = useRef(sendInit);
   sendInitRef.current = sendInit;

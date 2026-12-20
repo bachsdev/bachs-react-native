@@ -34,6 +34,7 @@ export {
 export {
   BachsCardElement,
   BachsPaymentElement,
+  prefetchBachsCheckout,
   type BachsCardElementProps,
   type BachsPaymentElementProps,
 } from './BachsElement';

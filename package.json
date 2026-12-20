@@ -25,6 +25,10 @@
     "pci"
   ],
   "homepage": "https://bachs.io",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bachsdev/bachs-react-native.git"
+  },
   "license": "MIT",
   "peerDependencies": {
     "react": ">=18.0.0",
