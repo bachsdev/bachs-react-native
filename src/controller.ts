@@ -19,6 +19,7 @@ export type BachsError = {
 export type BachsCheckoutState = {
   ready: boolean;
   complete: boolean;
+  dirty: boolean;
   busy: boolean;
   amount?: string;
   currency?: string;
@@ -57,6 +58,7 @@ type Listener = (state: BachsCheckoutState) => void;
 const INITIAL_STATE: BachsCheckoutState = {
   ready: false,
   complete: false,
+  dirty: false,
   busy: false,
   status: 'open',
 };
@@ -278,6 +280,7 @@ export class BachsCheckoutController {
       this.setState({
         ...this._state,
         complete: detail.complete === true,
+        dirty: detail.dirty === true,
         amount: nextAmount ?? this._state.amount,
         currency:
           nextAmount != null

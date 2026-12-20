@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   Dimensions,
   Easing,
@@ -80,6 +79,11 @@ export function BachsPaymentSheet({
   const scrimOpacity = useRef(new Animated.Value(0)).current;
   const sheetTranslateY = useRef(new Animated.Value(Dimensions.get('window').height)).current;
   const paySlotAnim = useRef(new Animated.Value(0)).current;
+  const nudgeY = useRef(new Animated.Value(0)).current;
+  const pillAnim = useRef(new Animated.Value(0)).current;
+  const [showBackdropPill, setShowBackdropPill] = useState(false);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const pillTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closedRef = useRef(false);
   const keyboardOpenRef = useRef(false);
   const autoCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -150,6 +154,10 @@ export function BachsPaymentSheet({
         clearTimeout(autoCloseTimer.current);
         autoCloseTimer.current = null;
       }
+      if (pillTimerRef.current) {
+        clearTimeout(pillTimerRef.current);
+        pillTimerRef.current = null;
+      }
     };
   }, [
     visible,
@@ -169,6 +177,12 @@ export function BachsPaymentSheet({
     (result: BachsPaymentSheetResult) => {
       if (closedRef.current) return;
       closedRef.current = true;
+      setShowBackdropPill(false);
+      setShowLeaveConfirm(false);
+      if (pillTimerRef.current) {
+        clearTimeout(pillTimerRef.current);
+        pillTimerRef.current = null;
+      }
       Keyboard.dismiss();
       controller.dismissKeyboard();
       if (autoCloseTimer.current) {
@@ -219,9 +233,49 @@ export function BachsPaymentSheet({
     );
   };
 
+  const triggerFrostedPill = useCallback(() => {
+    setShowBackdropPill(true);
+    Animated.timing(pillAnim, {
+      toValue: 1,
+      duration: 170,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+
+    if (pillTimerRef.current) clearTimeout(pillTimerRef.current);
+    pillTimerRef.current = setTimeout(() => {
+      Animated.timing(pillAnim, {
+        toValue: 0,
+        duration: 180,
+        useNativeDriver: true,
+      }).start(() => setShowBackdropPill(false));
+    }, 3600);
+
+    nudgeY.setValue(0);
+    Animated.sequence([
+      Animated.timing(nudgeY, {
+        toValue: 8,
+        duration: 90,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.spring(nudgeY, {
+        toValue: 0,
+        friction: 5,
+        tension: 180,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [nudgeY, pillAnim]);
+
   const requestExplicitDismiss = useCallback(() => {
     const current = controller.state;
     if (current.busy) return;
+    setShowBackdropPill(false);
+    if (pillTimerRef.current) {
+      clearTimeout(pillTimerRef.current);
+      pillTimerRef.current = null;
+    }
     if (current.status === 'succeeded') {
       finish({ completed: true, chargeId: current.chargeId });
       return;
@@ -229,14 +283,7 @@ export function BachsPaymentSheet({
     if (isActivePayment(current)) {
       Keyboard.dismiss();
       controller.dismissKeyboard();
-      Alert.alert(
-        'Leave payment?',
-        'Your payment is still in progress. Are you sure you want to close checkout?',
-        [
-          { text: 'Stay', style: 'cancel' },
-          { text: 'Leave', style: 'destructive', onPress: dismissCurrent },
-        ],
-      );
+      setShowLeaveConfirm(true);
       return;
     }
     dismissCurrent();
@@ -254,11 +301,16 @@ export function BachsPaymentSheet({
       controller.dismissKeyboard();
       return;
     }
-    if (isActivePayment(current) || (current.complete && isInputMethod(current.method))) {
+    if (
+      isActivePayment(current) ||
+      current.dirty ||
+      (current.complete && isInputMethod(current.method))
+    ) {
+      triggerFrostedPill();
       return;
     }
     dismissCurrent();
-  }, [controller, dismissCurrent, finish]);
+  }, [controller, dismissCurrent, finish, triggerFrostedPill]);
 
   const handleFormHeight = useCallback((height: number) => {
     setFormHeight((current) => (Math.abs(height - current) < 0.5 ? current : height));
@@ -350,15 +402,50 @@ export function BachsPaymentSheet({
         </Animated.View>
 
         <Animated.View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: bg,
-              maxHeight: maxSheetHeight,
-              transform: [{ translateY: sheetTranslateY }],
-            },
-          ]}
+          style={{
+            width: '100%',
+            alignItems: 'center',
+            transform: [{ translateY: Animated.add(sheetTranslateY, nudgeY) }],
+          }}
         >
+          {showBackdropPill ? (
+            <Animated.View
+              style={[
+                styles.frostedPillWrap,
+                {
+                  opacity: pillAnim,
+                  transform: [
+                    {
+                      scale: pillAnim.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.92, 1],
+                      }),
+                    },
+                  ],
+                },
+              ]}
+            >
+              <Pressable
+                onPress={requestExplicitDismiss}
+                accessibilityRole="button"
+                accessibilityLabel="Close checkout"
+                style={({ pressed }) => [styles.frostedPill, { opacity: pressed ? 0.85 : 1 }]}
+              >
+                <Text style={styles.frostedPillGlyph}>✕</Text>
+                <Text style={styles.frostedPillText}>Close checkout</Text>
+              </Pressable>
+            </Animated.View>
+          ) : null}
+
+          <View
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: bg,
+                maxHeight: maxSheetHeight,
+              },
+            ]}
+          >
           <Pressable
             onPress={() => {
               Keyboard.dismiss();
@@ -455,13 +542,181 @@ export function BachsPaymentSheet({
               )}
             </Pressable>
           </Animated.View>
+        </View>
         </Animated.View>
+
+        {showLeaveConfirm ? (
+          <BachsConfirmOverlay
+            title="Leave this payment?"
+            message="Your payment is still in progress. Leaving now may cancel it."
+            stayLabel="Continue paying"
+            leaveLabel="Leave checkout"
+            isDark={isDark}
+            surfaceColor={bg}
+            textColor={fg}
+            mutedColor={sub}
+            primaryColor={primary}
+            onPrimaryColor={onPrimary}
+            onStay={() => setShowLeaveConfirm(false)}
+            onLeave={() => {
+              setShowLeaveConfirm(false);
+              dismissCurrent();
+            }}
+          />
+        ) : null}
       </KeyboardAvoidingView>
     </Modal>
   );
 }
 
+export function BachsConfirmOverlay({
+  title,
+  message,
+  stayLabel,
+  leaveLabel,
+  isDark,
+  surfaceColor,
+  textColor,
+  mutedColor,
+  primaryColor,
+  onPrimaryColor,
+  onStay,
+  onLeave,
+}: {
+  title: string;
+  message: string;
+  stayLabel: string;
+  leaveLabel: string;
+  isDark: boolean;
+  surfaceColor: string;
+  textColor: string;
+  mutedColor: string;
+  primaryColor: string;
+  onPrimaryColor: string;
+  onStay: () => void;
+  onLeave: () => void;
+}) {
+  const cardBorder = isDark ? '#2E2E32' : '#E5E7EB';
+  const dangerText = isDark ? '#F87171' : '#DC2626';
+  const dangerFill = isDark ? '#2A191B' : '#FEF2F2';
+  const dangerBorder = isDark ? '#452428' : '#FECACA';
+
+  return (
+    <View style={styles.confirmBackdrop}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onStay} accessible={false} />
+      <View
+        style={[
+          styles.confirmCard,
+          { backgroundColor: surfaceColor, borderColor: cardBorder },
+        ]}
+      >
+        <Text style={[styles.confirmTitle, { color: textColor }]}>{title}</Text>
+        <Text style={[styles.confirmMessage, { color: mutedColor }]}>{message}</Text>
+        <Pressable
+          onPress={onStay}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.confirmPrimaryBtn,
+            { backgroundColor: primaryColor, opacity: pressed ? 0.88 : 1 },
+          ]}
+        >
+          <Text style={[styles.confirmPrimaryText, { color: onPrimaryColor }]}>{stayLabel}</Text>
+        </Pressable>
+        <Pressable
+          onPress={onLeave}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.confirmDangerBtn,
+            {
+              backgroundColor: dangerFill,
+              borderColor: dangerBorder,
+              opacity: pressed ? 0.85 : 1,
+            },
+          ]}
+        >
+          <Text style={[styles.confirmDangerText, { color: dangerText }]}>{leaveLabel}</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  frostedPillWrap: {
+    marginBottom: 12,
+  },
+  frostedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(22,22,24,0.88)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  frostedPillGlyph: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  frostedPillText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  confirmBackdrop: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.52)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  confirmCard: {
+    width: '100%',
+    maxWidth: 340,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 20,
+    shadowColor: '#000',
+    shadowOpacity: 0.24,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 12,
+  },
+  confirmTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  confirmMessage: {
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 6,
+  },
+  confirmPrimaryBtn: {
+    height: 46,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 18,
+  },
+  confirmPrimaryText: {
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  confirmDangerBtn: {
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+  },
+  confirmDangerText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',

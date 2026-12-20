@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   AppState,
   Dimensions,
@@ -315,11 +314,7 @@ export function BachsRedirectSheet({
   );
 
   const manualClose = useCallback(() => {
-    if (closingRef.current) return;
-    Alert.alert('Cancel verification?', 'Leaving now will cancel this payment step.', [
-      { text: 'Stay', style: 'cancel' },
-      { text: 'Leave', style: 'destructive', onPress: () => safeClose(false) },
-    ]);
+    safeClose(false);
   }, [safeClose]);
 
   useEffect(() => {

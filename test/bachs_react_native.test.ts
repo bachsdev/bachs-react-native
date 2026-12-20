@@ -153,12 +153,22 @@ test('Price and Pay button label formatting', () => {
   assert.equal(formatBachsPrice('USD', '16.02'), 'USD 16.02');
   assert.equal(formatBachsPrice('USDT_BEP20', '15.625'), '15.625 USDT');
   assert.equal(
-    paymentButtonLabel({ ready: true, complete: true, busy: false, status: 'open', method: 'NGN_OPAY' }, 'NGN 25,000.00'),
+    paymentButtonLabel(
+      { ready: true, complete: true, dirty: false, busy: false, status: 'open', method: 'NGN_OPAY' },
+      'NGN 25,000.00',
+    ),
     'Continue to OPay',
   );
   assert.equal(
     paymentButtonLabel(
-      { ready: true, complete: true, busy: false, status: 'open', verification: { type: 'pin', canResend: false } },
+      {
+        ready: true,
+        complete: true,
+        dirty: false,
+        busy: false,
+        status: 'open',
+        verification: { type: 'pin', canResend: false },
+      },
       'NGN 25,000.00',
     ),
     'Submit PIN',
