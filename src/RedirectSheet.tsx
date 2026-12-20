@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   AppState,
   Dimensions,
@@ -313,7 +314,13 @@ export function BachsRedirectSheet({
     [onClose, onReturning, scrimOpacity, sheetTranslateY],
   );
 
-  const manualClose = useCallback(() => safeClose(false), [safeClose]);
+  const manualClose = useCallback(() => {
+    if (closingRef.current) return;
+    Alert.alert('Cancel verification?', 'Leaving now will cancel this payment step.', [
+      { text: 'Stay', style: 'cancel' },
+      { text: 'Leave', style: 'destructive', onPress: () => safeClose(false) },
+    ]);
+  }, [safeClose]);
 
   useEffect(() => {
     if (url) {
@@ -444,9 +451,8 @@ export function BachsRedirectSheet({
       onRequestClose={manualClose}
     >
       <View style={styles.backdrop}>
-        <Animated.View style={[styles.scrim, { opacity: scrimOpacity }]}>
-          <Pressable style={StyleSheet.absoluteFill} onPress={manualClose} accessibilityLabel="Close secure checkout" />
-        </Animated.View>
+        {/* Intentionally non-dismissing so accidental top-edge taps don't abort 3DS/OPay */}
+        <Animated.View style={[styles.scrim, { opacity: scrimOpacity }]} />
         <Animated.View
           style={[
             styles.sheet,

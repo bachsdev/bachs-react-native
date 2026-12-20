@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   Dimensions,
   Easing,
@@ -80,7 +81,23 @@ export function BachsPaymentSheet({
   const sheetTranslateY = useRef(new Animated.Value(Dimensions.get('window').height)).current;
   const paySlotAnim = useRef(new Animated.Value(0)).current;
   const closedRef = useRef(false);
+  const keyboardOpenRef = useRef(false);
   const autoCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const onShow = Keyboard.addListener(showEvent, () => {
+      keyboardOpenRef.current = true;
+    });
+    const onHide = Keyboard.addListener(hideEvent, () => {
+      keyboardOpenRef.current = false;
+    });
+    return () => {
+      onShow.remove();
+      onHide.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (visible && clientSecret) {
@@ -188,6 +205,61 @@ export function BachsPaymentSheet({
     }
   }, [controller, finish]);
 
+  const isActivePayment = (s: typeof controller.state) =>
+    s.status === 'processing' || s.status === 'requires_action' || Boolean(s.verification);
+
+  const isInputMethod = (method?: string) => {
+    if (!method) return false;
+    const upper = method.toUpperCase();
+    return (
+      upper === 'CARD' ||
+      upper.endsWith('_CARD') ||
+      upper === 'MOBILE_MONEY' ||
+      upper.startsWith('MOMO_')
+    );
+  };
+
+  const requestExplicitDismiss = useCallback(() => {
+    const current = controller.state;
+    if (current.busy) return;
+    if (current.status === 'succeeded') {
+      finish({ completed: true, chargeId: current.chargeId });
+      return;
+    }
+    if (isActivePayment(current)) {
+      Keyboard.dismiss();
+      controller.dismissKeyboard();
+      Alert.alert(
+        'Leave payment?',
+        'Your payment is still in progress. Are you sure you want to close checkout?',
+        [
+          { text: 'Stay', style: 'cancel' },
+          { text: 'Leave', style: 'destructive', onPress: dismissCurrent },
+        ],
+      );
+      return;
+    }
+    dismissCurrent();
+  }, [controller, dismissCurrent, finish]);
+
+  const handleScrimTap = useCallback(() => {
+    const current = controller.state;
+    if (current.busy) return;
+    if (current.status === 'succeeded') {
+      finish({ completed: true, chargeId: current.chargeId });
+      return;
+    }
+    if (keyboardOpenRef.current) {
+      Keyboard.dismiss();
+      controller.dismissKeyboard();
+      return;
+    }
+    if (isActivePayment(current) || (current.complete && isInputMethod(current.method))) {
+      return;
+    }
+    dismissCurrent();
+  }, [controller, dismissCurrent, finish]);
+
   const handleFormHeight = useCallback((height: number) => {
     setFormHeight((current) => (Math.abs(height - current) < 0.5 ? current : height));
   }, []);
@@ -263,9 +335,7 @@ export function BachsPaymentSheet({
       transparent
       animationType="none"
       presentationStyle="overFullScreen"
-      onRequestClose={() => {
-        if (canDismiss) dismissCurrent();
-      }}
+      onRequestClose={requestExplicitDismiss}
     >
       <KeyboardAvoidingView
         style={styles.backdrop}
@@ -274,9 +344,7 @@ export function BachsPaymentSheet({
         <Animated.View style={[styles.scrim, { opacity: scrimOpacity }]}>
           <Pressable
             style={StyleSheet.absoluteFill}
-            onPress={() => {
-              if (canDismiss) dismissCurrent();
-            }}
+            onPress={handleScrimTap}
             accessibilityLabel="Close payment sheet"
           />
         </Animated.View>
@@ -320,7 +388,7 @@ export function BachsPaymentSheet({
 
               <Pressable
                 disabled={!canDismiss}
-                onPress={dismissCurrent}
+                onPress={requestExplicitDismiss}
                 accessibilityRole="button"
                 accessibilityLabel="Close"
                 style={({ pressed }) => [
