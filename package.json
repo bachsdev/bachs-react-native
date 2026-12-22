@@ -13,7 +13,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "rm -rf .test-out && tsc -p tsconfig.test.json && node --test .test-out/test/*.test.js && rm -rf .test-out"
+    "test": "rm -rf .test-out && tsc -p tsconfig.test.json && node --test .test-out/test/*.test.js && rm -rf .test-out",
+    "check": "npm run typecheck && npm run build && npm test",
+    "prepublishOnly": "npm run check"
   },
   "keywords": [
     "bachs",
@@ -25,11 +27,19 @@
     "pci"
   ],
   "homepage": "https://bachs.io",
+  "bugs": {
+    "url": "https://github.com/bachsdev/bachs-react-native/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/bachsdev/bachs-react-native.git"
   },
   "license": "MIT",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public",
+    "tag": "latest"
+  },
   "peerDependencies": {
     "react": ">=18.0.0",
     "react-native": ">=0.73.0",
