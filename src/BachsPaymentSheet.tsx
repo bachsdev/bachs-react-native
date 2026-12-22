@@ -162,7 +162,9 @@ export function BachsPaymentSheet({
       transparent
       animationType="none"
       presentationStyle="overFullScreen"
-      onRequestClose={requestExplicitDismiss}
+      onRequestClose={() =>
+        showLeaveConfirm ? setShowLeaveConfirm(false) : requestExplicitDismiss()
+      }
     >
       <KeyboardAvoidingView
         style={styles.backdrop}
@@ -243,8 +245,8 @@ export function BachsPaymentSheet({
           <BachsConfirmOverlay
             title="Leave this payment?"
             message="Your payment is still in progress. Leaving now may cancel it."
-            stayLabel="Continue paying"
-            leaveLabel="Leave checkout"
+            stayLabel="Keep paying"
+            leaveLabel="Leave"
             isDark={isDark}
             surfaceColor={bg}
             textColor={fg}
