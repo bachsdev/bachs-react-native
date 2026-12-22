@@ -1,13 +1,23 @@
 # @bachs/react-native
 
-Bachs Mobile Elements SDK for **React Native** and **Expo**, backed by Bachs' PCI-isolated `/elements/mobile` runtime (`bachs:mobile:v1`).
+Official React Native & Expo SDK for **Bachs Mobile Elements**, backed by Bachs' PCI-isolated `/elements/mobile` runtime (`bachs:mobile:v1`).
 
-Works in both **Expo** and **bare React Native** with zero custom native Swift/Kotlin plugins required.
+Works out of the box in **Expo Go**, **Expo Dev Builds (EAS / `expo prebuild`)**, and **Bare React Native** (including New Architecture / Fabric) — `react-native-webview` is the only native peer dependency.
 
-## Install
+## Installation
+
+### Expo (Expo Go & Dev Builds)
+
+```bash
+npm install @bachs/react-native
+npx expo install react-native-webview
+```
+
+### Bare React Native
 
 ```bash
 npm install @bachs/react-native react-native-webview
+cd ios && pod install
 ```
 
 ## Three Integration Tiers
@@ -16,27 +26,39 @@ npm install @bachs/react-native react-native-webview
 
 ```tsx
 import { useState } from 'react';
-import { BachsEnvironment, BachsPaymentSheet } from '@bachs/react-native';
+import {
+  BachsEnvironment,
+  BachsPaymentSheet,
+  BachsWebViewPrewarmer,
+  prefetchBachsCheckout,
+} from '@bachs/react-native';
 
 export function CheckoutScreen({ clientSecret }: { clientSecret: string }) {
   const [open, setOpen] = useState(false);
 
   return (
-    <BachsPaymentSheet
-      visible={open}
-      clientSecret={clientSecret}
-      environment={BachsEnvironment.sandbox}
-      layout="tabs"
-      merchantName="Acme Studio"
-      email="buyer@example.com"
-      name="Ngozi Okafor"
-      onDismiss={(result) => {
-        setOpen(false);
-        if (result.completed) {
-          console.log('Paid:', result.chargeId);
-        }
-      }}
-    />
+    <>
+      {/* Optional: prewarm the mobile runtime while the buyer reviews their cart */}
+      <BachsWebViewPrewarmer environment={BachsEnvironment.sandbox} />
+
+      <BachsPaymentSheet
+        visible={open}
+        clientSecret={clientSecret}
+        environment={BachsEnvironment.sandbox}
+        layout="tabs"
+        merchantName="Acme Studio"
+        currency="NGN"
+        email="ada@example.com"
+        name="Ada Okafor"
+        returnUrlPrefix="https://shop.example.com/orders/"
+        onDismiss={(result) => {
+          setOpen(false);
+          if (result.completed) {
+            console.log('Paid:', result.chargeId);
+          }
+        }}
+      />
+    </>
   );
 }
 ```
@@ -45,6 +67,7 @@ export function CheckoutScreen({ clientSecret }: { clientSecret: string }) {
 
 ```tsx
 import {
+  BachsEnvironment,
   BachsPaymentElement,
   useBachsCheckoutController,
   useBachsCheckoutState,
@@ -56,9 +79,14 @@ const state = useBachsCheckoutState(controller);
 <BachsPaymentElement
   clientSecret={clientSecret}
   controller={controller}
-  appearance={{ theme: 'bachs', variables: { colorPrimary: '#B8502A', borderRadius: '12px' } }}
+  environment={BachsEnvironment.sandbox}
+  layout="tabs"
+  appearance={{
+    theme: 'bachs',
+    variables: { colorPrimary: '#B8502A', borderRadius: '12px' },
+  }}
   onSucceeded={(chargeId) => console.log('Paid:', chargeId)}
-/>
+/>;
 ```
 
 ### 3. Composable Card Box (`<BachsCardElement />`)
@@ -67,6 +95,20 @@ const state = useBachsCheckoutState(controller);
 <BachsCardElement
   clientSecret={clientSecret}
   controller={controller}
+  environment={BachsEnvironment.sandbox}
   onSucceeded={(chargeId) => console.log('Paid:', chargeId)}
 />
 ```
+
+## Prewarming & Prefetching
+
+- Mount `<BachsWebViewPrewarmer environment={BachsEnvironment.live} />` on your cart screen to warm the WebView cache ahead of checkout.
+- Call `prefetchBachsCheckout(clientSecret, BachsEnvironment.live)` as soon as your backend returns `client_secret` to eliminate bootstrap latency when the sheet opens.
+
+## Documentation
+
+Full integration guide, webhook verification, and Appearance API reference: [docs.bachs.io/guides/checkout/elements-mobile](https://docs.bachs.io/guides/checkout/elements-mobile).
+
+## License
+
+MIT — see [LICENSE](LICENSE).
