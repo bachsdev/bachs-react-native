@@ -7,6 +7,7 @@ import {
 } from './appearance';
 import {
   extractIntentFallbackUrl,
+  intentToAppUrl,
   isBachsReturnPath,
   isReturnDestination,
   isUnsafeUrlScheme,
@@ -108,14 +109,14 @@ export async function openExternalRedirectUrl(
     onFallbackUrl: (fallbackUrl: string) => void;
   },
 ): Promise<void> {
-  if (isUnsafeUrlScheme(rawUrl)) return;
+  const appUrl = intentToAppUrl(rawUrl);
+  if (isUnsafeUrlScheme(appUrl)) return;
+  // Do not ask canOpenURL first: Android answers "no" for an installed app
+  // unless the merchant lists it in their manifest. openURL needs no listing.
   try {
-    const canOpen = await Linking.canOpenURL(rawUrl).catch(() => true);
-    if (canOpen) {
-      callbacks.onLaunched();
-      await Linking.openURL(rawUrl);
-      return;
-    }
+    callbacks.onLaunched();
+    await Linking.openURL(appUrl);
+    return;
   } catch {
     callbacks.onLaunchFailed();
   }

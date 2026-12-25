@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BachsEnvironment } from '../src/environment';
+import { shouldDismissKeyboardForMethod } from '../src/elementBridge';
 import { contrastForeground, isDarkAppearance, isEmptyAppearance, toAppearancePayload } from '../src/appearance';
 import { BachsCheckoutController } from '../src/controller';
 import { formatBachsPrice, paymentButtonLabel } from '../src/format';
 import {
   BACHS_MOBILE_PROTOCOL,
   extractIntentFallbackUrl,
+  intentToAppUrl,
   isBachsReturnPath,
   isReturnDestination,
   parseBridgeMessage,
@@ -191,4 +193,47 @@ test('BachsCheckoutController forwards layout updates and redirect return refres
   controller.refresh();
   assert.doesNotMatch(sent[2]!, /"returned"/);
   controller.dispose();
+});
+
+test('A new order never inherits the last order: not its result, its Pay button, or its payment', async () => {
+  const sent: string[] = [];
+  const controller = new BachsCheckoutController();
+  controller.attach({ injectJavaScript: (script) => sent.push(script) });
+  controller.handleWebEvent('ready', { amount: '15000.00', currency: 'NGN' });
+  controller.handleWebEvent('succeeded', { chargeId: 'chg_first' });
+  const firstPayment = controller.confirm();
+
+  controller.resetFrame();
+  assert.equal(controller.state.status, 'open');
+  assert.equal(controller.state.chargeId, undefined);
+  assert.equal(controller.state.ready, false);
+  assert.match(sent.at(-1)!, /"type":"reset"/);
+  assert.equal((await firstPayment).status, 'error');
+  assert.equal(controller.state.error, undefined);
+
+  const sentBefore = sent.length;
+  assert.equal((await controller.confirm()).status, 'error');
+  assert.equal(sent.length, sentBefore, 'Pay must not reach the page before the new order loads');
+
+  controller.handleWebEvent('ready', { amount: '40000.00', currency: 'NGN' });
+  const secondPayment = controller.confirm();
+  controller.handleResponse({ id: 'req_1', result: { paymentIntent: { status: 'succeeded', id: 'chg_first' } } });
+  assert.equal(controller.state.status, 'open');
+  controller.handleResponse({ id: 'req_2', result: { paymentIntent: { status: 'succeeded', id: 'chg_second' } } });
+  assert.equal((await secondPayment).chargeId, 'chg_second');
+  controller.dispose();
+});
+
+test('Typing keeps the keyboard open, changing to a method with nothing to type closes it', () => {
+  assert.equal(shouldDismissKeyboardForMethod('GHS_MOBILE_MONEY', 'GHS_MOBILE_MONEY'), false);
+  assert.equal(shouldDismissKeyboardForMethod('NGN_BANK_TRANSFER', 'NGN_CARD'), true);
+  assert.equal(shouldDismissKeyboardForMethod('NGN_CARD', 'NGN_BANK_TRANSFER'), false);
+});
+
+test('intent:// links become the wallet link they stand for', () => {
+  assert.equal(
+    intentToAppUrl('intent://pay?ref=2#Intent;scheme=opay;package=team.opay.pay;end'),
+    'opay://pay?ref=2',
+  );
+  assert.equal(intentToAppUrl('opay://pay?ref=1'), 'opay://pay?ref=1');
 });

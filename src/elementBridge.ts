@@ -152,8 +152,12 @@ export function buildElementInitMessage(params: {
   };
 }
 
-export function shouldDismissKeyboardForMethod(method: string): boolean {
-  return Boolean(method) && !CARD_METHODS.has(method);
+/**
+ * The page sends `change` on every key press, so only a move to a different
+ * method may close the keyboard. Otherwise it closes after each digit typed.
+ */
+export function shouldDismissKeyboardForMethod(method: string, previousMethod?: string): boolean {
+  return Boolean(method) && method !== previousMethod && !CARD_METHODS.has(method);
 }
 
 export function computeHeightDuration(delta: number): number {

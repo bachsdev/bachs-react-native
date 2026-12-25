@@ -55,6 +55,16 @@ export function extractIntentFallbackUrl(rawUrl: string): string | null {
   }
 }
 
+/**
+ * Turns an Android `intent://pay#Intent;scheme=opay;...;end` link into the
+ * `opay://pay` link it stands for. React Native cannot open `intent://` links.
+ */
+export function intentToAppUrl(rawUrl: string): string {
+  const match = rawUrl.match(/^intent:(\/\/.*?)#Intent;(.*)$/i);
+  const scheme = match?.[2]?.match(/(?:^|;)scheme=([a-z][a-z0-9+.-]*)(?:;|$)/i)?.[1];
+  return match && scheme ? `${scheme}:${match[1]}` : rawUrl;
+}
+
 export function isUnsafeUrlScheme(url: string): boolean {
   const lower = url.trim().toLowerCase();
   return lower.startsWith('javascript:') || lower.startsWith('file:') || lower.startsWith('data:');

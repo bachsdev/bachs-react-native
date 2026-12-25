@@ -227,6 +227,7 @@ export function useElementBridge({
       },
       dismissKeyboard,
     });
+    controller.startCheckout();
     return () => {
       clearTimers();
       controller.detach();
@@ -268,10 +269,11 @@ export function useElementBridge({
     setLoadFailed(false);
     setLoadErrorMessage(null);
     coverOpacity.setValue(1);
-    if (!clientSecret) {
-      if (originTrusted.current && helloReceived.current) controller.resetFrame();
-      return;
-    }
+    // Clear the old order's form now. Left up until the new order loads, Pay would charge the old one.
+    controller.resetFrame();
+    setRedirectUrl(null);
+    setRedirectDone(false);
+    if (!clientSecret) return;
     if (originTrusted.current && helloReceived.current) {
       sendInitRef.current();
     } else if (wasFailed || (helloReceived.current && !originTrusted.current)) {
@@ -328,6 +330,8 @@ export function useElementBridge({
         onCloseRedirect: () => setRedirectDone(true),
         onResponse: (responseMsg) => controller.handleResponse(responseMsg),
         onEvent: (eventName, detail) => {
+          // Before `ready`, these can only be the previous order's last messages.
+          if (!readyRef.current && (eventName === 'change' || eventName === 'succeeded')) return;
           if (eventName === 'ready') {
             readyRef.current = true;
             showFallbackTimer.current = setTimeout(() => reveal(measuredHeight), 500);
@@ -338,7 +342,9 @@ export function useElementBridge({
           }
           if (eventName === 'change') {
             const nextMethod = typeof detail.method === 'string' ? detail.method : '';
-            if (shouldDismissKeyboardForMethod(nextMethod)) dismissKeyboard();
+            if (shouldDismissKeyboardForMethod(nextMethod, controller.state.method)) {
+              dismissKeyboard();
+            }
           }
           controller.handleWebEvent(eventName, detail);
           if (eventName === 'succeeded') {

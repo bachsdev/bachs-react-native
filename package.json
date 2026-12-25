@@ -1,6 +1,6 @@
 {
   "name": "@bachs/react-native",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Bachs Mobile Elements SDK for React Native & Expo: Payment Sheet, Inline Payment Element, and Composable Card Element backed by Bachs' PCI-isolated /elements/mobile runtime.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
