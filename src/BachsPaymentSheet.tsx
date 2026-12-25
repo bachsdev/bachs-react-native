@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Animated,
   Dimensions,
@@ -79,6 +79,7 @@ export function BachsPaymentSheet({
 
   const {
     modalMounted,
+    keyboardTop,
     formHeight,
     prevClampedHeightRef,
     animatedHeight,
@@ -109,6 +110,12 @@ export function BachsPaymentSheet({
     Keyboard.dismiss();
     controller.dismissKeyboard();
   }, [controller]);
+
+  // Newer Android draws the app behind the keyboard, so the sheet has to move up by itself.
+  // Older Android shrinks the window instead, and the overlap is then zero.
+  const [windowHeight, setWindowHeight] = useState(0);
+  const keyboardOverlap =
+    Platform.OS === 'android' && keyboardTop !== null ? Math.max(0, windowHeight - keyboardTop) : 0;
 
   const maxSheetHeight = Math.round(Dimensions.get('window').height * 0.88);
   const showPay =
@@ -162,11 +169,14 @@ export function BachsPaymentSheet({
       transparent
       animationType="none"
       presentationStyle="overFullScreen"
-      onRequestClose={requestExplicitDismiss}
+      onRequestClose={() =>
+        showLeaveConfirm ? setShowLeaveConfirm(false) : requestExplicitDismiss()
+      }
     >
       <KeyboardAvoidingView
-        style={styles.backdrop}
+        style={[styles.backdrop, { paddingBottom: keyboardOverlap }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        onLayout={(event) => setWindowHeight(event.nativeEvent.layout.height)}
       >
         <Animated.View style={[styles.scrim, { opacity: scrimOpacity }]}>
           <Pressable
@@ -243,8 +253,8 @@ export function BachsPaymentSheet({
           <BachsConfirmOverlay
             title="Leave this payment?"
             message="Your payment is still in progress. Leaving now may cancel it."
-            stayLabel="Continue paying"
-            leaveLabel="Leave checkout"
+            stayLabel="Keep paying"
+            leaveLabel="Leave"
             isDark={isDark}
             surfaceColor={bg}
             textColor={fg}

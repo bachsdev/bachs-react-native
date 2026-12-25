@@ -75,17 +75,17 @@ export function usePaymentSheetDismiss({
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const pillTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closedRef = useRef(false);
-  const keyboardOpenRef = useRef(false);
+  const [keyboardTop, setKeyboardTop] = useState<number | null>(null);
   const autoCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
-    const onShow = Keyboard.addListener(showEvent, () => {
-      keyboardOpenRef.current = true;
+    const onShow = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardTop(event.endCoordinates.screenY);
     });
     const onHide = Keyboard.addListener(hideEvent, () => {
-      keyboardOpenRef.current = false;
+      setKeyboardTop(null);
     });
     return () => {
       onShow.remove();
@@ -246,7 +246,7 @@ export function usePaymentSheetDismiss({
       finish({ completed: true, chargeId: current.chargeId });
       return;
     }
-    if (keyboardOpenRef.current) {
+    if (keyboardTop !== null) {
       Keyboard.dismiss();
       controller.dismissKeyboard();
       return;
@@ -260,7 +260,7 @@ export function usePaymentSheetDismiss({
       return;
     }
     dismissCurrent();
-  }, [controller, dismissCurrent, finish, triggerFrostedPill]);
+  }, [controller, dismissCurrent, finish, keyboardTop, triggerFrostedPill]);
 
   const handleFormHeight = useCallback((height: number) => {
     setFormHeight((current) => (Math.abs(height - current) < 0.5 ? current : height));
@@ -278,6 +278,7 @@ export function usePaymentSheetDismiss({
 
   return {
     modalMounted,
+    keyboardTop,
     formHeight,
     prevClampedHeightRef,
     animatedHeight,

@@ -86,6 +86,7 @@ export class BachsCheckoutController {
   private _transport: WebViewTransport | null = null;
   private _nextId = 1;
   private _pending = new Map<string, PendingEntry>();
+  private _formLoaded = false;
 
   get state(): BachsCheckoutState {
     return this._state;
@@ -111,11 +112,28 @@ export class BachsCheckoutController {
 
   detach(): void {
     this._transport = null;
+    this._formLoaded = false;
+    if (this._pending.size === 0) return;
+    this.settlePending('Checkout closed.');
+    this.setState({ ...this._state, busy: false, error: { message: 'Checkout closed.' } });
+  }
+
+  private settlePending(message: string): void {
     for (const entry of this._pending.values()) {
       clearTimeout(entry.timer);
-      entry.resolve({ error: { message: 'Checkout closed.' } });
+      entry.resolve({ abandoned: true, error: { message } });
     }
     this._pending.clear();
+  }
+
+  /**
+   * Forgets the previous order. Without this, a reused controller reports the
+   * last order's "succeeded" and charge id for an order nobody has paid.
+   */
+  startCheckout(): void {
+    this._formLoaded = false;
+    this.settlePending('The checkout changed before this payment finished.');
+    this.reset();
   }
 
   reset(): void {
@@ -124,7 +142,7 @@ export class BachsCheckoutController {
 
   /** Clears checkout state inside the WebView so a pooled WebView can be reused cleanly. */
   resetFrame(): void {
-    this.reset();
+    this.startCheckout();
     this.sendMessage({ type: 'reset' });
   }
 
@@ -203,6 +221,9 @@ export class BachsCheckoutController {
   /** Confirms the active payment method (or submits active PIN/OTP/address). */
   async confirm(options?: { email?: string }): Promise<BachsConfirmResult> {
     this.dismissKeyboard();
+    if (!this._formLoaded) {
+      return { status: 'error', error: { message: 'The payment form is still loading.' } };
+    }
     const id = `req_${this._nextId++}`;
     this.setState({ ...this._state, busy: true, error: undefined });
 
@@ -222,7 +243,8 @@ export class BachsCheckoutController {
     const errJson = response.error as Record<string, unknown> | undefined;
     if (errJson && typeof errJson === 'object') {
       const error = parseError(errJson);
-      this.setState({ ...this._state, busy: false, error });
+      // An abandoned payment must not write here: the state may belong to the next order by now.
+      if (response.abandoned !== true) this.setState({ ...this._state, busy: false, error });
       return { status: 'error', error };
     }
 
@@ -251,6 +273,7 @@ export class BachsCheckoutController {
 
   handleWebEvent(eventName: string, detail: Record<string, unknown>): void {
     if (eventName === 'ready') {
+      this._formLoaded = true;
       this.setState({
         ...this._state,
         ready: true,
