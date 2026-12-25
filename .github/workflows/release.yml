@@ -1,8 +1,9 @@
 name: Release
 
-# Publishes @bachs/react-native to npm when a version tag (for example v0.1.0)
-# is pushed. Authentication uses the NPM_TOKEN secret of the "npm" environment
-# (or Trusted Publishing via OIDC once registered on npmjs.com, in which case
+# Uploads @bachs/react-native to npm when a version tag (for example v0.1.0)
+# is pushed. The version is not public until the npm owner approves it with 2FA:
+# npm refuses a direct publish from a token. Authentication uses the NPM_TOKEN
+# secret of the "npm" environment (or Trusted Publishing via OIDC once registered on npmjs.com, in which case
 # NODE_AUTH_TOKEN can be removed).
 #
 # Two jobs: "build" checks, tests and packs the release but cannot read the
@@ -90,12 +91,12 @@ jobs:
 
       # A version with a hyphen (0.1.0-rc.1) is published under the next tag,
       # so `npm install @bachs/react-native` keeps resolving to the last stable release.
-      - name: Publish to npm with provenance
+      - name: Upload to npm for approval
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            npm publish package.tgz --provenance --access public --tag next
+            npm stage publish package.tgz --provenance --access public --tag next
           else
-            npm publish package.tgz --provenance --access public
+            npm stage publish package.tgz --provenance --access public
           fi
